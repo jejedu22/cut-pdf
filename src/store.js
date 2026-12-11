@@ -120,6 +120,10 @@ export function removeRedact(i, k) {
   state.pages[i - 1].redacts.splice(k, 1)
 }
 
+export function undoRedact(i) {
+  state.pages[i - 1].redacts.pop()
+}
+
 export function clearRedacts() {
   state.pages.forEach(p => { p.redacts = [] })
 }
