@@ -58,8 +58,8 @@ h2{font-size:13px;text-transform:uppercase;letter-spacing:.05em;color:var(--mute
 .redact.draft{background:rgba(0,0,0,.55)}
 .redact.blur{background:rgba(200,205,215,.75);backdrop-filter:blur(7px);-webkit-backdrop-filter:blur(7px);outline:1px dashed var(--muted)}
 .redact-x.sizer{top:auto;right:2px;bottom:2px;border-radius:4px;background:var(--card);color:var(--fg);font-size:11px;cursor:nwse-resize;touch-action:none}
-.redact-x.mover{right:42px;background:var(--card);color:var(--fg);font-size:12px;cursor:move;touch-action:none}
-.redact-x.restyle{right:22px;background:var(--card);font-size:11px}
+.redact-x.mover{background:var(--card);color:var(--fg);font-size:12px;cursor:move;touch-action:none}
+.redact-x.restyle{background:var(--card);font-size:11px}
 .toolbar select{font:inherit;padding:6px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--fg)}
 .toolbar input[type=color]{width:36px;height:32px;padding:2px;cursor:pointer}
 .redact-x{pointer-events:auto;position:absolute;z-index:2;top:2px;right:2px;width:18px;height:18px;padding:0;border-radius:50%;border:0;background:#e03131;color:#fff;font-size:14px;line-height:18px;cursor:pointer}
@@ -159,3 +159,13 @@ h2{font-size:13px;text-transform:uppercase;letter-spacing:.05em;color:var(--mute
 .doc-preview th,.doc-preview td{border:1px solid #c5cad3;padding:4px 8px}
 .doc-preview blockquote{margin:8px 0;padding-left:12px;border-left:4px solid #c5cad3;color:#555}
 .doc-preview :is(h1,h2,h3){margin:16px 0 8px;text-transform:none;letter-spacing:0;color:inherit;font-size:revert}
+
+.redact-tools{position:absolute;right:0;top:100%;display:flex;gap:4px;padding-top:4px;z-index:3;pointer-events:none}
+.redact-tools.up{top:auto;bottom:100%;padding:0 0 4px}
+.redact-tools .redact-x{position:static}
+.redact-x.tool{background:var(--card);color:var(--fg);font-size:11px;border-radius:4px}
+.redact-x.tool.act{background:var(--accent);color:#fff}
+.redact-ink{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:hidden}
+.redact-text{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-family:Arial,Helvetica,sans-serif;font-weight:700;line-height:1;white-space:nowrap;overflow:hidden;pointer-events:none}
+.redact-input{position:absolute;inset:0;width:100%;height:100%;box-sizing:border-box;border:0;background:transparent;text-align:center;font-family:Arial,Helvetica,sans-serif;font-weight:700;outline:2px solid var(--accent);pointer-events:auto;padding:0;min-width:0}
+.redact-pen{position:absolute;inset:0;z-index:1;pointer-events:auto;cursor:crosshair;touch-action:none}

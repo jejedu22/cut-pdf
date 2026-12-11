@@ -16,6 +16,7 @@ export const state = reactive({
   sizes: {},       // poids (octets) des parties déjà calculées, par `${niveau}|${signature}`
   redactColor: '#000000', // couleur des prochaines zones (aplat)
   redactStyle: 'fill',    // 'fill' = aplat de couleur, 'blur' = flou
+  inkColor: '#ffffff',    // couleur du texte et des traits dessinés dans les zones
   redactMode: false, // mode « masquer une zone » actif dans le visualiseur
   incoming: null   // document en cours d'insertion (fenêtre de choix des pages)
 })
@@ -105,22 +106,34 @@ export function toggleDelete(i) {
 /* ---------- Zones masquées (anonymisation) ---------- */
 
 // Rectangle {x,y,w,h} (fractions 0-1) tourné de `rot` degrés dans le sens horaire.
+export function rotPt(u, v, rot) {
+  return rot === 90 ? [1 - v, u] : rot === 180 ? [1 - u, 1 - v] : rot === 270 ? [v, 1 - u] : [u, v]
+}
+
 export function rotRect(r, rot) {
-  const pt = (u, v) => rot === 90 ? [1 - v, u] : rot === 180 ? [1 - u, 1 - v] : rot === 270 ? [v, 1 - u] : [u, v]
-  const [x1, y1] = pt(r.x, r.y)
-  const [x2, y2] = pt(r.x + r.w, r.y + r.h)
+  const [x1, y1] = rotPt(r.x, r.y, rot)
+  const [x2, y2] = rotPt(r.x + r.w, r.y + r.h, rot)
   return { ...r, x: Math.min(x1, x2), y: Math.min(y1, y2), w: Math.abs(x2 - x1), h: Math.abs(y2 - y1) }
+}
+
+// Taille de police (px) pour qu'un texte d'une ligne tienne dans une zone de w × h px.
+const meas = document.createElement('canvas').getContext('2d')
+export function fitFont(text, w, h) {
+  if (!text) return 0
+  meas.font = 'bold 100px Arial, Helvetica, sans-serif'
+  const tw = meas.measureText(text).width || 1
+  return Math.max(4, Math.min(h * 0.7, 100 * w * 0.92 / tw))
 }
 
 // `r` est exprimé dans l'orientation affichée (rotation de la page comprise) : on le ramène à l'orientation d'origine.
 export function addRedact(i, r) {
   const p = state.pages[i - 1]
-  p.redacts.push({ ...rotRect(r, (360 - p.rot) % 360), color: state.redactColor, mode: state.redactStyle })
+  p.redacts.push({ ...rotRect(r, (360 - p.rot) % 360), color: state.redactColor, mode: state.redactStyle, text: '', textColor: state.inkColor, strokes: [] })
 }
 
 // Applique le style courant (couleur / flou) à une zone existante.
 export function restyleRedact(i, k) {
-  Object.assign(state.pages[i - 1].redacts[k], { color: state.redactColor, mode: state.redactStyle })
+  Object.assign(state.pages[i - 1].redacts[k], { color: state.redactColor, mode: state.redactStyle, textColor: state.inkColor })
 }
 
 // Déplace la zone k de (dx, dy), exprimés en fractions de la page affichée ; la zone reste dans la page.
@@ -143,6 +156,23 @@ export function resizeRedact(i, k, dw, dh, from) {
   }
   const b = rotRect(d, (360 - p.rot) % 360)
   Object.assign(p.redacts[k], { x: b.x, y: b.y, w: b.w, h: b.h })
+}
+
+export function setRedactText(i, k, text) {
+  const r = state.pages[i - 1].redacts[k]
+  r.text = text
+  r.textColor = state.inkColor
+}
+
+// Ajoute un trait à main levée : `pts` en fractions (0-1) de la zone affichée, `w` en fraction de la largeur de la page.
+export function addStroke(i, k, pts, w) {
+  const p = state.pages[i - 1]
+  const inv = (360 - p.rot) % 360
+  p.redacts[k].strokes.push({ color: state.inkColor, w, pts: pts.map(([u, v]) => rotPt(u, v, inv)) })
+}
+
+export function removeLastStroke(i, k) {
+  state.pages[i - 1].redacts[k].strokes.pop()
 }
 
 export function removeRedact(i, k) {
@@ -244,6 +274,32 @@ function pixelBlur(ctx, x, y, w, h) {
   ctx.restore()
 }
 
+// Texte et traits d'une zone (le texte reste horizontal, comme à l'écran).
+function drawInk(ctx, r, q, W, H, rot) {
+  const X = q.x * W, Y = q.y * H, w = q.w * W, h = q.h * H
+  ctx.save()
+  ctx.lineCap = ctx.lineJoin = 'round'
+  for (const st of r.strokes || []) {
+    ctx.strokeStyle = st.color
+    ctx.lineWidth = Math.max(1, st.w * W)
+    ctx.beginPath()
+    st.pts.forEach(([u, v], n) => {
+      const [a, b] = rotPt(u, v, rot)
+      n ? ctx.lineTo(X + a * w, Y + b * h) : ctx.moveTo(X + a * w, Y + b * h)
+    })
+    ctx.stroke()
+  }
+  const fs = fitFont(r.text, w, h)
+  if (fs) {
+    ctx.font = `bold ${fs}px Arial, Helvetica, sans-serif`
+    ctx.fillStyle = r.textColor || '#ffffff'
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillText(r.text, X + w / 2, Y + h / 2)
+  }
+  ctx.restore()
+}
+
 async function addRedactedPage(doc, e) {
   const src = state.sources[e.src]
   const page = await getPdfPage(src, e.num)
@@ -264,6 +320,7 @@ async function addRedactedPage(doc, e) {
     const w = Math.min(c.width - x, Math.ceil(q.w * c.width) + 1), h = Math.min(c.height - y, Math.ceil(q.h * c.height) + 1)
     if (r.mode === 'blur') pixelBlur(ctx, x, y, w, h)
     else { ctx.fillStyle = r.color || '#000000'; ctx.fillRect(x, y, w, h) }
+    drawInk(ctx, r, q, c.width, c.height, e.rot)
   }
   const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.88))
   const img = await doc.embedJpg(new Uint8Array(await blob.arrayBuffer()))
@@ -297,7 +354,7 @@ async function buildPart(group, level) {
   return doc.save()
 }
 
-const signature = g => g.map(p => { const e = state.pages[p - 1]; return `${e.src}.${e.num}.${e.rot}.${e.redacts.map(r => `${r.x},${r.y},${r.w},${r.h},${r.mode},${r.color}`).join(';')}` }).join(',')
+const signature = g => g.map(p => { const e = state.pages[p - 1]; return `${e.src}.${e.num}.${e.rot}.${JSON.stringify(e.redacts)}` }).join(',')
 const keyOf = (g, level) => `${level}|${signature(g)}`
 
 // PDF d'une partie au niveau d'optimisation demandé (mis en cache tant que la partie ne change pas)
