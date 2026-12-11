@@ -164,7 +164,7 @@ const toggleText = k => { pen.value = -1; editing.value = editing.value === k ? 
 
 const box = r => ({
   left: r.x * 100 + '%', top: r.y * 100 + '%', width: r.w * 100 + '%', height: r.h * 100 + '%',
-  ...(r.mode === 'blur' ? {} : { background: r.color || '#000000' })
+  ...(r.kind === 'note' || r.mode === 'blur' ? {} : { background: r.color || '#000000' })
 })
 
 /* ---------- Barre d'outils ---------- */
@@ -204,14 +204,19 @@ async function onInsertFile() {
         <button id="delBtn" class="btn" :class="{ on: entry.deleted }" type="button" title="Supprimer / restaurer cette page (Suppr)" @click="toggleDelete(state.cur)">{{ entry.deleted ? '↩ Restaurer' : '🗑 Supprimer' }}</button>
       </div>
       <div class="grp">
-        <button id="redactBtn" class="btn" :class="{ on: state.redactMode }" type="button" title="Masquer des zones en noir pour anonymiser (M) : tracez un rectangle sur la page" @click="state.redactMode = !state.redactMode">▮ Masquer une zone</button>
-        <select id="redactStyle" v-model="state.redactStyle" title="Style des zones masquées" aria-label="Style des zones">
-          <option value="fill">Aplat</option>
-          <option value="blur">Flou</option>
+        <button id="redactBtn" class="btn" :class="{ on: state.redactMode }" type="button" title="Ajouter / modifier des zones (M) : tracez un rectangle sur la page. Masquage (aplat ou flou) pour anonymiser, ou zone de texte / dessin" @click="state.redactMode = !state.redactMode">▮ Zones</button>
+        <select id="zoneKind" v-model="state.zoneKind" title="Type des prochaines zones" aria-label="Type de zone">
+          <option value="mask">Masquage</option>
+          <option value="note">Texte / dessin</option>
         </select>
-        <input v-if="state.redactStyle === 'fill'" id="redactColor" v-model="state.redactColor" type="color" title="Couleur de l'aplat" aria-label="Couleur de l'aplat">
-        <input id="inkColor" v-model="state.inkColor" type="color" title="Couleur du texte et du dessin dans les zones" aria-label="Couleur du texte et du dessin">
-        <span v-if="flash" id="flash" class="flash" role="status">{{ flash }}</span>
+        <template v-if="state.zoneKind === 'mask'">
+          <select id="redactStyle" v-model="state.redactStyle" title="Style du masquage" aria-label="Style du masquage">
+            <option value="fill">Aplat</option>
+            <option value="blur">Flou</option>
+          </select>
+          <input v-if="state.redactStyle === 'fill'" id="redactColor" v-model="state.redactColor" type="color" title="Couleur de l'aplat" aria-label="Couleur de l'aplat">
+        </template>
+        <input v-else id="inkColor" v-model="state.inkColor" type="color" title="Couleur du texte et du dessin" aria-label="Couleur du texte et du dessin">
         <button id="undoRedact" class="btn" type="button" title="Annuler la dernière zone masquée de cette page" :disabled="!entry.redacts.length" @click="undoRedact(state.cur)">↶ Annuler la zone</button>
       </div>
       <div class="grp">
@@ -237,8 +242,8 @@ async function onInsertFile() {
             class="redact-layer" :class="{ drawing: state.redactMode }" :style="{ width: size.w + 'px', height: size.h + 'px' }"
             @pointerdown="dragStart" @pointermove="dragMove" @pointerup="dragEnd" @pointercancel="dragEnd"
           >
-            <div v-for="(r, k) in shown" :key="k" class="redact" :class="{ blur: r.mode === 'blur' }" :style="box(r)">
-              <svg class="redact-ink" viewBox="0 0 1 1" preserveAspectRatio="none">
+            <div v-for="(r, k) in shown" :key="k" class="redact" :class="{ blur: r.kind !== 'note' && r.mode === 'blur', note: r.kind === 'note' }" :style="box(r)">
+              <svg v-if="r.kind === 'note'" class="redact-ink" viewBox="0 0 1 1" preserveAspectRatio="none">
                 <polyline
                   v-for="(st, n) in r.strokes || []" :key="n" :points="pts(st, entry.rot)" fill="none" :stroke="st.color"
                   :stroke-width="st.w * size.w" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"
@@ -253,7 +258,7 @@ async function onInsertFile() {
                 @vue:mounted="$event.el.focus()" @pointerdown.stop @keydown.stop @input="setRedactText(state.cur, k, $event.target.value)"
                 @keydown.enter="editing = -1" @keydown.esc="editing = -1" @blur="editing = -1"
               >
-              <div v-else-if="r.text" class="redact-text" :style="{ fontSize: fontPx(r) + 'px', color: r.textColor }">{{ r.text }}</div>
+              <div v-else-if="r.text && r.kind === 'note'" class="redact-text" :style="{ fontSize: fontPx(r) + 'px', color: r.textColor }">{{ r.text }}</div>
               <div
                 v-if="state.redactMode && pen === k" class="redact-pen" @pointerdown.stop.prevent="penStart"
                 @pointermove="penMove" @pointerup="penEnd(k)" @pointercancel="penEnd(k)"
@@ -261,15 +266,15 @@ async function onInsertFile() {
               <button v-if="state.redactMode" class="redact-x sizer" type="button" title="Redimensionner cette zone (glisser)" @pointerdown.stop.prevent="sizeStart($event, k)" @pointermove="sizeMove" @pointerup="moveEnd" @pointercancel="moveEnd">◢</button>
               <div v-if="state.redactMode" class="redact-tools" :class="{ up: r.y + r.h > 0.9 }">
                 <button class="redact-x mover" type="button" title="Déplacer cette zone (glisser)" @pointerdown.stop.prevent="moveStart($event, k)" @pointermove="moveMove" @pointerup="moveEnd" @pointercancel="moveEnd">✥</button>
-                <button class="redact-x tool" :class="{ act: editing === k }" type="button" title="Écrire du texte dans cette zone" @pointerdown.stop @click="toggleText(k)">T</button>
-                <button class="redact-x tool" :class="{ act: pen === k }" type="button" title="Dessiner à main levée dans cette zone" @pointerdown.stop @click="togglePen(k)">✏</button>
-                <button v-if="pen === k && (r.strokes || []).length" class="redact-x tool" type="button" title="Effacer le dernier trait" @pointerdown.stop @click="removeLastStroke(state.cur, k)">⌫</button>
+                <button v-if="r.kind === 'note'" class="redact-x tool" :class="{ act: editing === k }" type="button" title="Écrire du texte dans cette zone" @pointerdown.stop @click="toggleText(k)">T</button>
+                <button v-if="r.kind === 'note'" class="redact-x tool" :class="{ act: pen === k }" type="button" title="Dessiner à main levée dans cette zone" @pointerdown.stop @click="togglePen(k)">✏</button>
+                <button v-if="r.kind === 'note' && pen === k && (r.strokes || []).length" class="redact-x tool" type="button" title="Effacer le dernier trait" @pointerdown.stop @click="removeLastStroke(state.cur, k)">⌫</button>
                 <button class="redact-x tool" type="button" title="Copier cette zone sur toutes les pages" @pointerdown.stop @click="copyToAll(k)">⧉</button>
-                <button class="redact-x restyle" type="button" title="Appliquer le style choisi (couleur / flou / couleur du texte) à cette zone" @pointerdown.stop @click="restyleRedact(state.cur, k)">🎨</button>
+                <button class="redact-x restyle" type="button" title="Appliquer le réglage choisi à cette zone (aplat / flou / couleur de l'aplat, ou couleur du texte et du dessin)" @pointerdown.stop @click="restyleRedact(state.cur, k)">🎨</button>
                 <button class="redact-x" type="button" title="Retirer cette zone" @pointerdown.stop @click="removeRedact(state.cur, k)">×</button>
               </div>
             </div>
-            <div v-if="draft" class="redact draft" :style="box({ ...draft, mode: state.redactStyle, color: state.redactColor })" />
+            <div v-if="draft" class="redact draft" :class="{ note: state.zoneKind === 'note' }" :style="box({ ...draft, kind: state.zoneKind, mode: state.redactStyle, color: state.redactColor })" />
           </div>
         </div>
         <button
