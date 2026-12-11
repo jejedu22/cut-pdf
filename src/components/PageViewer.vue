@@ -1,7 +1,7 @@
 <script setup>
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import {
-  state, goTo, rotate, toggleCut, toggleDelete, setZoom, addRedact, removeRedact, movePage, readPdf, getPdfPage, rotRect
+  state, goTo, rotate, toggleCut, toggleDelete, setZoom, addRedact, removeRedact, undoRedact, movePage, readPdf, getPdfPage, rotRect
 } from '../store'
 
 const MAX_PIXELS = 16e6
@@ -133,6 +133,7 @@ async function onInsertFile() {
       </div>
       <div class="grp">
         <button id="redactBtn" class="btn" :class="{ on: state.redactMode }" type="button" title="Masquer des zones en noir pour anonymiser (M) : tracez un rectangle sur la page" @click="state.redactMode = !state.redactMode">▮ Masquer une zone</button>
+        <button id="undoRedact" class="btn" type="button" title="Annuler la dernière zone masquée de cette page" :disabled="!entry.redacts.length" @click="undoRedact(state.cur)">↶ Annuler la zone</button>
       </div>
       <div class="grp">
         <button id="moveUp" class="btn" type="button" title="Déplacer la page avant (Alt+←)" :disabled="state.cur <= 1" @click="movePage(state.cur, state.cur - 1)">⬆ Monter</button>
