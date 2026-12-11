@@ -188,49 +188,56 @@ async function onInsertFile() {
 
 <template>
   <section id="viewer">
-    <div class="toolbar" role="toolbar" aria-label="Outils de la page">
-      <div class="grp">
-        <button id="prev" class="btn" type="button" title="Page précédente (←)" :disabled="state.cur <= 1" @click="goTo(state.cur - 1)">◀</button>
-        <input id="pageNum" type="number" min="1" :max="state.pages.length" :value="state.cur" aria-label="Numéro de page" @change="onPageInput">
-        <span id="pageTotal">/ {{ state.pages.length }}</span>
-        <button id="next" class="btn" type="button" title="Page suivante (→)" :disabled="last" @click="goTo(state.cur + 1)">▶</button>
+    <div class="toolbars">
+      <div class="toolbar" role="toolbar" aria-label="Outils de la page">
+        <div class="grp">
+          <button id="prev" class="btn" type="button" title="Page précédente (←)" :disabled="state.cur <= 1" @click="goTo(state.cur - 1)">◀</button>
+          <input id="pageNum" type="number" min="1" :max="state.pages.length" :value="state.cur" aria-label="Numéro de page" @change="onPageInput">
+          <span id="pageTotal">/ {{ state.pages.length }}</span>
+          <button id="next" class="btn" type="button" title="Page suivante (→)" :disabled="last" @click="goTo(state.cur + 1)">▶</button>
+        </div>
+        <div class="grp">
+          <button id="rotL" class="btn" type="button" title="Pivoter à gauche (Maj+R)" @click="rotate(state.cur, -90)">⟲</button>
+          <button id="rotR" class="btn" type="button" title="Pivoter à droite (R)" @click="rotate(state.cur, 90)">⟳</button>
+          <button id="moveUp" class="btn" type="button" title="Monter la page : la déplacer avant (Alt+←)" :disabled="state.cur <= 1" aria-label="Monter la page" @click="movePage(state.cur, state.cur - 1)">⬆</button>
+          <button id="moveDown" class="btn" type="button" title="Descendre la page : la déplacer après (Alt+→)" :disabled="last" aria-label="Descendre la page" @click="movePage(state.cur, state.cur + 1)">⬇</button>
+        </div>
+        <div class="grp">
+          <button id="cutBtn" class="btn" :class="{ on: entry.cut && !last }" type="button" title="Couper après cette page (C)" :disabled="last" @click="toggleCut(state.cur)">✂ Couper ici</button>
+          <button id="delBtn" class="btn" :class="{ on: entry.deleted }" type="button" title="Supprimer / restaurer cette page (Suppr)" @click="toggleDelete(state.cur)">{{ entry.deleted ? '↩ Restaurer' : '🗑 Supprimer' }}</button>
+          <button id="insertBtn" class="btn" type="button" title="Insérer des pages d'un autre PDF" @click="insertFile.click()">➕ Insérer…</button>
+          <input id="insertFile" ref="insertFile" type="file" accept="application/pdf" hidden @change="onInsertFile">
+        </div>
+        <div class="grp">
+          <button id="zoomOut" class="btn" type="button" title="Zoom arrière (−)" @click="setZoom(state.zoom / 1.25)">−</button>
+          <button id="zoomFit" class="btn" type="button" title="Ajuster à la fenêtre (0)" @click="setZoom(1)"><span id="zoomLabel">{{ Math.round(state.zoom * 100) }} %</span></button>
+          <button id="zoomIn" class="btn" type="button" title="Zoom avant (+)" @click="setZoom(state.zoom * 1.25)">+</button>
+        </div>
       </div>
-      <div class="grp">
-        <button id="rotL" class="btn" type="button" title="Pivoter à gauche (Maj+R)" @click="rotate(state.cur, -90)">⟲</button>
-        <button id="rotR" class="btn" type="button" title="Pivoter à droite (R)" @click="rotate(state.cur, 90)">⟳</button>
-      </div>
-      <div class="grp">
-        <button id="cutBtn" class="btn" :class="{ on: entry.cut && !last }" type="button" title="Couper après cette page (C)" :disabled="last" @click="toggleCut(state.cur)">✂ Couper ici</button>
-        <button id="delBtn" class="btn" :class="{ on: entry.deleted }" type="button" title="Supprimer / restaurer cette page (Suppr)" @click="toggleDelete(state.cur)">{{ entry.deleted ? '↩ Restaurer' : '🗑 Supprimer' }}</button>
-      </div>
-      <div class="grp">
-        <button id="redactBtn" class="btn" :class="{ on: state.redactMode }" type="button" title="Ajouter / modifier des zones (M) : tracez un rectangle sur la page. Masquage (aplat ou flou) pour anonymiser, ou zone de texte / dessin" @click="state.redactMode = !state.redactMode">▮ Zones</button>
-        <select id="zoneKind" v-model="state.zoneKind" title="Type des prochaines zones" aria-label="Type de zone">
-          <option value="mask">Masquage</option>
-          <option value="note">Texte / dessin</option>
-        </select>
-        <template v-if="state.zoneKind === 'mask'">
-          <select id="redactStyle" v-model="state.redactStyle" title="Style du masquage" aria-label="Style du masquage">
-            <option value="fill">Aplat</option>
-            <option value="blur">Flou</option>
-          </select>
-          <input v-if="state.redactStyle === 'fill'" id="redactColor" v-model="state.redactColor" type="color" title="Couleur de l'aplat" aria-label="Couleur de l'aplat">
+
+      <div class="toolbar zonebar" role="toolbar" aria-label="Outils de zones">
+        <div class="grp">
+          <button id="redactBtn" class="btn" :class="{ on: state.redactMode }" type="button" title="Ajouter / modifier des zones (M) : tracez un rectangle sur la page" @click="state.redactMode = !state.redactMode">▮ Zones</button>
+        </div>
+        <template v-if="state.redactMode">
+          <div class="grp seg" role="group" aria-label="Type de zone">
+            <button id="kindMask" class="btn" :class="{ on: state.zoneKind === 'mask' }" type="button" title="Masquer du contenu (aplat ou flou) pour anonymiser" @click="state.zoneKind = 'mask'">Masquage</button>
+            <button id="kindNote" class="btn" :class="{ on: state.zoneKind === 'note' }" type="button" title="Ajouter du texte ou un dessin par-dessus la page" @click="state.zoneKind = 'note'">Texte / dessin</button>
+          </div>
+          <div v-if="state.zoneKind === 'mask'" class="grp seg" role="group" aria-label="Style du masquage">
+            <button id="styleFill" class="btn" :class="{ on: state.redactStyle === 'fill' }" type="button" title="Aplat de couleur" @click="state.redactStyle = 'fill'">Aplat</button>
+            <button id="styleBlur" class="btn" :class="{ on: state.redactStyle === 'blur' }" type="button" title="Flou irréversible" @click="state.redactStyle = 'blur'">Flou</button>
+            <input v-if="state.redactStyle === 'fill'" id="redactColor" v-model="state.redactColor" type="color" title="Couleur de l'aplat" aria-label="Couleur de l'aplat">
+          </div>
+          <div v-else class="grp">
+            <label class="inkpick" title="Couleur du texte et du dessin">Couleur <input id="inkColor" v-model="state.inkColor" type="color" aria-label="Couleur du texte et du dessin"></label>
+          </div>
+          <div class="grp">
+            <button id="undoRedact" class="btn" type="button" title="Annuler la dernière zone de cette page" :disabled="!entry.redacts.length" @click="undoRedact(state.cur)">↶ Annuler la zone</button>
+            <span v-if="flash" id="flash" class="flash" role="status">{{ flash }}</span>
+          </div>
         </template>
-        <input v-else id="inkColor" v-model="state.inkColor" type="color" title="Couleur du texte et du dessin" aria-label="Couleur du texte et du dessin">
-        <button id="undoRedact" class="btn" type="button" title="Annuler la dernière zone masquée de cette page" :disabled="!entry.redacts.length" @click="undoRedact(state.cur)">↶ Annuler la zone</button>
-      </div>
-      <div class="grp">
-        <button id="moveUp" class="btn" type="button" title="Déplacer la page avant (Alt+←)" :disabled="state.cur <= 1" @click="movePage(state.cur, state.cur - 1)">⬆ Monter</button>
-        <button id="moveDown" class="btn" type="button" title="Déplacer la page après (Alt+→)" :disabled="last" @click="movePage(state.cur, state.cur + 1)">⬇ Descendre</button>
-      </div>
-      <div class="grp">
-        <button id="insertBtn" class="btn" type="button" title="Insérer des pages d'un autre PDF" @click="insertFile.click()">➕ Insérer des pages…</button>
-        <input id="insertFile" ref="insertFile" type="file" accept="application/pdf" hidden @change="onInsertFile">
-      </div>
-      <div class="grp">
-        <button id="zoomOut" class="btn" type="button" title="Zoom arrière (−)" @click="setZoom(state.zoom / 1.25)">−</button>
-        <button id="zoomFit" class="btn" type="button" title="Ajuster à la fenêtre (0)" @click="setZoom(1)"><span id="zoomLabel">{{ Math.round(state.zoom * 100) }} %</span></button>
-        <button id="zoomIn" class="btn" type="button" title="Zoom avant (+)" @click="setZoom(state.zoom * 1.25)">+</button>
+        <span v-else class="hint zonehint">Masquer, flouter, écrire ou dessiner sur la page (M)</span>
       </div>
     </div>
 
