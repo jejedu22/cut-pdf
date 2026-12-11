@@ -1,7 +1,7 @@
 <script setup>
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import {
-  state, goTo, rotate, toggleCut, toggleDelete, setZoom, movePage, readPdf, getPdfPage
+  state, goTo, rotate, toggleCut, toggleDelete, setZoom, addRedact, removeRedact, movePage, readPdf, getPdfPage, rotRect
 } from '../store'
 
 const MAX_PIXELS = 16e6
@@ -64,6 +64,37 @@ function onWheel(e) {
   setZoom(state.zoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1))
 }
 
+/* ---------- Zones masquées ---------- */
+
+// Zones affichées : orientation d'origine -> orientation courante
+const shown = computed(() => (entry.value?.redacts || []).map(r => rotRect(r, entry.value.rot)))
+const draft = ref(null)   // zone en cours de tracé (fractions 0-1 de la page affichée)
+let origin = null
+
+function frac(ev) {
+  const b = ev.currentTarget.getBoundingClientRect()
+  return [Math.min(1, Math.max(0, (ev.clientX - b.left) / b.width)), Math.min(1, Math.max(0, (ev.clientY - b.top) / b.height))]
+}
+function dragStart(ev) {
+  if (!state.redactMode || ev.button !== 0) return
+  ev.currentTarget.setPointerCapture(ev.pointerId)
+  origin = frac(ev)
+  draft.value = { x: origin[0], y: origin[1], w: 0, h: 0 }
+}
+function dragMove(ev) {
+  if (!origin) return
+  const [x, y] = frac(ev)
+  draft.value = { x: Math.min(x, origin[0]), y: Math.min(y, origin[1]), w: Math.abs(x - origin[0]), h: Math.abs(y - origin[1]) }
+}
+function dragEnd() {
+  if (!origin) return
+  const r = draft.value
+  origin = null
+  draft.value = null
+  if (r && r.w * size.value.w > 4 && r.h * size.value.h > 4) addRedact(state.cur, r)
+}
+const box = r => ({ left: r.x * 100 + '%', top: r.y * 100 + '%', width: r.w * 100 + '%', height: r.h * 100 + '%' })
+
 /* ---------- Barre d'outils ---------- */
 
 function onPageInput(e) {
@@ -101,6 +132,9 @@ async function onInsertFile() {
         <button id="delBtn" class="btn" :class="{ on: entry.deleted }" type="button" title="Supprimer / restaurer cette page (Suppr)" @click="toggleDelete(state.cur)">{{ entry.deleted ? '↩ Restaurer' : '🗑 Supprimer' }}</button>
       </div>
       <div class="grp">
+        <button id="redactBtn" class="btn" :class="{ on: state.redactMode }" type="button" title="Masquer des zones en noir pour anonymiser (M) : tracez un rectangle sur la page" @click="state.redactMode = !state.redactMode">▮ Masquer une zone</button>
+      </div>
+      <div class="grp">
         <button id="moveUp" class="btn" type="button" title="Déplacer la page avant (Alt+←)" :disabled="state.cur <= 1" @click="movePage(state.cur, state.cur - 1)">⬆ Monter</button>
         <button id="moveDown" class="btn" type="button" title="Déplacer la page après (Alt+→)" :disabled="last" @click="movePage(state.cur, state.cur + 1)">⬇ Descendre</button>
       </div>
@@ -119,6 +153,15 @@ async function onInsertFile() {
       <div id="sheet" class="sheet">
         <div id="pageWrap" class="pagewrap" :class="{ del: entry.deleted }">
           <canvas ref="canvas" :style="{ width: size.w + 'px', height: size.h + 'px' }" />
+          <div
+            class="redact-layer" :class="{ drawing: state.redactMode }" :style="{ width: size.w + 'px', height: size.h + 'px' }"
+            @pointerdown="dragStart" @pointermove="dragMove" @pointerup="dragEnd" @pointercancel="dragEnd"
+          >
+            <div v-for="(r, k) in shown" :key="k" class="redact" :style="box(r)">
+              <button v-if="state.redactMode" class="redact-x" type="button" title="Retirer cette zone" @pointerdown.stop @click="removeRedact(state.cur, k)">×</button>
+            </div>
+            <div v-if="draft" class="redact draft" :style="box(draft)" />
+          </div>
         </div>
         <button
           v-if="!last" id="cutLine" class="cutline" :class="{ on: entry.cut }" type="button"

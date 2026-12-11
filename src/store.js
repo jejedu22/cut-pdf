@@ -8,19 +8,20 @@ import { rangesLabel, saveBlob } from './lib/utils'
 
 export const state = reactive({
   sources: [],     // documents ouverts (0 = document principal)
-  pages: [],       // pages du document courant : { id, src, num, rot, deleted, cut } — cut = coupure après cette page
+  pages: [],       // pages du document courant : { id, src, num, rot, deleted, cut, redacts } — redacts = zones masquées (fractions 0-1 de la page, orientation d'origine) ; cut = coupure après cette page
   cur: 1,          // page courante (1-based)
   zoom: 1,         // relatif à « ajusté à la fenêtre »
   srcName: '',
   optLevel: 0,
   sizes: {},       // poids (octets) des parties déjà calculées, par `${niveau}|${signature}`
+  redactMode: false, // mode « masquer une zone » actif dans le visualiseur
   incoming: null   // document en cours d'insertion (fenêtre de choix des pages)
 })
 
 const bytesCache = new Map()
 let nextId = 1
 
-const newPage = (src, num) => ({ id: nextId++, src, num, rot: 0, deleted: false, cut: false })
+const newPage = (src, num) => ({ id: nextId++, src, num, rot: 0, deleted: false, cut: false, redacts: [] })
 const newSource = (name, pdf, bytes) => markRaw({ name, pdf, bytes, doc: null, cache: new Map() })
 
 export const loaded = computed(() => state.pages.length > 0)
@@ -99,6 +100,30 @@ export function toggleDelete(i) {
   state.pages[i - 1].deleted = !state.pages[i - 1].deleted
 }
 
+/* ---------- Zones masquées (anonymisation) ---------- */
+
+// Rectangle {x,y,w,h} (fractions 0-1) tourné de `rot` degrés dans le sens horaire.
+export function rotRect(r, rot) {
+  const pt = (u, v) => rot === 90 ? [1 - v, u] : rot === 180 ? [1 - u, 1 - v] : rot === 270 ? [v, 1 - u] : [u, v]
+  const [x1, y1] = pt(r.x, r.y)
+  const [x2, y2] = pt(r.x + r.w, r.y + r.h)
+  return { x: Math.min(x1, x2), y: Math.min(y1, y2), w: Math.abs(x2 - x1), h: Math.abs(y2 - y1) }
+}
+
+// `r` est exprimé dans l'orientation affichée (rotation de la page comprise) : on le ramène à l'orientation d'origine.
+export function addRedact(i, r) {
+  const p = state.pages[i - 1]
+  p.redacts.push(rotRect(r, (360 - p.rot) % 360))
+}
+
+export function removeRedact(i, k) {
+  state.pages[i - 1].redacts.splice(k, 1)
+}
+
+export function clearRedacts() {
+  state.pages.forEach(p => { p.redacts = [] })
+}
+
 export function setZoom(z) {
   state.zoom = Math.min(4, Math.max(0.25, z))
 }
@@ -153,13 +178,46 @@ async function sourceDoc(k) {
   return src.doc
 }
 
+// Page contenant des zones masquées : elle est aplatie en image, zones noircies comprises.
+// Le texte et les objets situés sous les zones sont ainsi réellement détruits (pas seulement recouverts).
+async function addRedactedPage(doc, e) {
+  const src = state.sources[e.src]
+  const page = await getPdfPage(src, e.num)
+  const rotation = (page.rotate + e.rot) % 360
+  const base = page.getViewport({ scale: 1, rotation })
+  const scale = Math.min(2.5, Math.sqrt(16e6 / (base.width * base.height)))
+  const vp = page.getViewport({ scale, rotation })
+  const c = document.createElement('canvas')
+  c.width = Math.floor(vp.width)
+  c.height = Math.floor(vp.height)
+  const ctx = c.getContext('2d')
+  ctx.fillStyle = '#fff'
+  ctx.fillRect(0, 0, c.width, c.height)
+  await page.render({ canvasContext: ctx, viewport: vp }).promise
+  ctx.fillStyle = '#000'
+  for (const r of e.redacts) {
+    const q = rotRect(r, e.rot)
+    ctx.fillRect(Math.floor(q.x * c.width), Math.floor(q.y * c.height), Math.ceil(q.w * c.width) + 1, Math.ceil(q.h * c.height) + 1)
+  }
+  const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.88))
+  const img = await doc.embedJpg(new Uint8Array(await blob.arrayBuffer()))
+  const pg = doc.addPage([base.width, base.height])
+  pg.drawImage(img, { x: 0, y: 0, width: base.width, height: base.height })
+}
+
 async function buildPart(group, level) {
   const doc = await PDFDocument.create()
   // Copie par séries de pages consécutives issues du même document (évite de dupliquer les ressources).
   for (let i = 0; i < group.length;) {
-    const k = state.pages[group[i] - 1].src
+    const first = state.pages[group[i] - 1]
+    if (first.redacts.length) {
+      await addRedactedPage(doc, first)
+      i++
+      continue
+    }
+    const k = first.src
     let j = i
-    while (j < group.length && state.pages[group[j] - 1].src === k) j++
+    while (j < group.length && state.pages[group[j] - 1].src === k && !state.pages[group[j] - 1].redacts.length) j++
     const run = group.slice(i, j)
     const copied = await doc.copyPages(await sourceDoc(k), run.map(p => state.pages[p - 1].num - 1))
     copied.forEach((pg, n) => {
@@ -173,7 +231,7 @@ async function buildPart(group, level) {
   return doc.save()
 }
 
-const signature = g => g.map(p => { const e = state.pages[p - 1]; return `${e.src}.${e.num}.${e.rot}` }).join(',')
+const signature = g => g.map(p => { const e = state.pages[p - 1]; return `${e.src}.${e.num}.${e.rot}.${e.redacts.map(r => `${r.x},${r.y},${r.w},${r.h}`).join(';')}` }).join(',')
 const keyOf = (g, level) => `${level}|${signature(g)}`
 
 // PDF d'une partie au niveau d'optimisation demandé (mis en cache tant que la partie ne change pas)

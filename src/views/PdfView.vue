@@ -46,6 +46,7 @@ function onKey(e) {
   else if (k === 'R') rotate(state.cur, -90)
   else if (k === 'c' || k === 'C') toggleCut(state.cur)
   else if (k === 'Delete') toggleDelete(state.cur)
+  else if (k === 'm' || k === 'M') state.redactMode = !state.redactMode
   else if (k === '+' || k === '=') setZoom(state.zoom * 1.25)
   else if (k === '-') setZoom(state.zoom / 1.25)
   else if (k === '0') setZoom(1)
