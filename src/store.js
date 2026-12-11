@@ -133,6 +133,18 @@ export function moveRedact(i, k, dx, dy, from) {
   r.y = Math.min(1 - r.h, Math.max(0, from.y + by))
 }
 
+// Redimensionne la zone k par son coin bas-droit (dans l'orientation affichée) ; `from` = zone affichée au départ.
+export function resizeRedact(i, k, dw, dh, from) {
+  const p = state.pages[i - 1]
+  const d = {
+    x: from.x, y: from.y,
+    w: Math.min(1 - from.x, Math.max(0.01, from.w + dw)),
+    h: Math.min(1 - from.y, Math.max(0.01, from.h + dh))
+  }
+  const b = rotRect(d, (360 - p.rot) % 360)
+  Object.assign(p.redacts[k], { x: b.x, y: b.y, w: b.w, h: b.h })
+}
+
 export function removeRedact(i, k) {
   state.pages[i - 1].redacts.splice(k, 1)
 }
