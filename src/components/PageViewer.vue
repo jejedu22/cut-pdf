@@ -1,7 +1,7 @@
 <script setup>
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import {
-  state, goTo, rotate, toggleCut, toggleDelete, setZoom, addRedact, removeRedact, undoRedact, movePage, readPdf, getPdfPage, rotRect
+  state, goTo, rotate, toggleCut, toggleDelete, setZoom, addRedact, removeRedact, undoRedact, restyleRedact, movePage, readPdf, getPdfPage, rotRect
 } from '../store'
 
 const MAX_PIXELS = 16e6
@@ -94,7 +94,10 @@ function dragEnd() {
   draft.value = null
   if (r && r.w * size.value.w > 4 && r.h * size.value.h > 4) addRedact(state.cur, r)
 }
-const box = r => ({ left: r.x * 100 + '%', top: r.y * 100 + '%', width: r.w * 100 + '%', height: r.h * 100 + '%' })
+const box = r => ({
+  left: r.x * 100 + '%', top: r.y * 100 + '%', width: r.w * 100 + '%', height: r.h * 100 + '%',
+  ...(r.mode === 'blur' ? {} : { background: r.color || '#000000' })
+})
 
 /* ---------- Barre d'outils ---------- */
 
@@ -134,6 +137,11 @@ async function onInsertFile() {
       </div>
       <div class="grp">
         <button id="redactBtn" class="btn" :class="{ on: state.redactMode }" type="button" title="Masquer des zones en noir pour anonymiser (M) : tracez un rectangle sur la page" @click="state.redactMode = !state.redactMode">▮ Masquer une zone</button>
+        <select id="redactStyle" v-model="state.redactStyle" title="Style des zones masquées" aria-label="Style des zones">
+          <option value="fill">Aplat</option>
+          <option value="blur">Flou</option>
+        </select>
+        <input v-if="state.redactStyle === 'fill'" id="redactColor" v-model="state.redactColor" type="color" title="Couleur de l'aplat" aria-label="Couleur de l'aplat">
         <button id="undoRedact" class="btn" type="button" title="Annuler la dernière zone masquée de cette page" :disabled="!entry.redacts.length" @click="undoRedact(state.cur)">↶ Annuler la zone</button>
       </div>
       <div class="grp">
@@ -159,10 +167,11 @@ async function onInsertFile() {
             class="redact-layer" :class="{ drawing: state.redactMode }" :style="{ width: size.w + 'px', height: size.h + 'px' }"
             @pointerdown="dragStart" @pointermove="dragMove" @pointerup="dragEnd" @pointercancel="dragEnd"
           >
-            <div v-for="(r, k) in shown" :key="k" class="redact" :style="box(r)">
+            <div v-for="(r, k) in shown" :key="k" class="redact" :class="{ blur: r.mode === 'blur' }" :style="box(r)">
+              <button v-if="state.redactMode" class="redact-x restyle" type="button" title="Appliquer le style choisi (couleur / flou) à cette zone" @pointerdown.stop @click="restyleRedact(state.cur, k)">🎨</button>
               <button v-if="state.redactMode" class="redact-x" type="button" title="Retirer cette zone" @pointerdown.stop @click="removeRedact(state.cur, k)">×</button>
             </div>
-            <div v-if="draft" class="redact draft" :style="box(draft)" />
+            <div v-if="draft" class="redact draft" :style="box({ ...draft, mode: state.redactStyle, color: state.redactColor })" />
           </div>
         </div>
         <button
