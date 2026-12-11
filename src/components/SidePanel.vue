@@ -68,10 +68,10 @@ const estimate = () => run('est', () => estimateSizes((k, n) => { progress.value
       <label class="every">✂ Tous les <input id="every" v-model.number="every" type="number" min="1"> pages
         <button id="cutEvery" class="btn" type="button" @click="cutEvery(every)">OK</button></label>
       <button id="clearCuts" class="btn" type="button" @click="clearCuts">Effacer les coupures</button>
-      <button id="clearRedacts" class="btn" type="button" @click="clearRedacts">Retirer toutes les zones masquées</button>
+      <button id="clearRedacts" class="btn" type="button" @click="clearRedacts">Retirer toutes les zones</button>
       <button id="restore" class="btn" type="button" @click="restoreDeleted">Restaurer les pages supprimées</button>
     </div>
-    <p class="hint">Zones masquées : les pages concernées sont exportées en image (le texte masqué est réellement supprimé, mais le reste de la page n'est plus sélectionnable).</p>
+    <p class="hint">Zones de masquage : les pages concernées sont exportées en image (le contenu masqué est réellement supprimé, mais le reste de la page n'est plus sélectionnable). Les zones de texte / dessin sont simplement ajoutées par-dessus la page, qui reste intacte.</p>
     <p class="hint">Raccourcis : ← → naviguer · R / Maj+R pivoter · C couper · Suppr supprimer · M masquer une zone · + − 0 zoom · Alt+← → déplacer la page · glissez les miniatures pour les réordonner</p>
   </aside>
 </template>

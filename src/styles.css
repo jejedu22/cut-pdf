@@ -171,3 +171,7 @@ h2{font-size:13px;text-transform:uppercase;letter-spacing:.05em;color:var(--mute
 .redact-pen{position:absolute;inset:0;z-index:1;pointer-events:auto;cursor:crosshair;touch-action:none}
 
 .flash{color:var(--accent);font-size:13px;font-weight:600}
+
+.redact.note{background:none;outline:none}
+.layer-edit .redact.note,.redact-layer.drawing .redact.note{outline:1px dashed var(--accent)}
+.redact.note.draft{background:rgba(214,51,108,.08);outline:1px dashed var(--accent)}

@@ -16,7 +16,8 @@ export const state = reactive({
   sizes: {},       // poids (octets) des parties déjà calculées, par `${niveau}|${signature}`
   redactColor: '#000000', // couleur des prochaines zones (aplat)
   redactStyle: 'fill',    // 'fill' = aplat de couleur, 'blur' = flou
-  inkColor: '#ffffff',    // couleur du texte et des traits dessinés dans les zones
+  zoneKind: 'mask',       // type des prochaines zones : 'mask' (masquage plein / flou) ou 'note' (texte et dessin)
+  inkColor: '#000000',    // couleur du texte et des traits dessinés dans les zones de texte / dessin
   redactMode: false, // mode « masquer une zone » actif dans le visualiseur
   incoming: null   // document en cours d'insertion (fenêtre de choix des pages)
 })
@@ -106,6 +107,9 @@ export function toggleDelete(i) {
 /* ---------- Zones masquées (anonymisation) ---------- */
 
 // Rectangle {x,y,w,h} (fractions 0-1) tourné de `rot` degrés dans le sens horaire.
+export const isMask = r => r.kind !== 'note'
+export const isNote = r => r.kind === 'note'
+
 export function rotPt(u, v, rot) {
   return rot === 90 ? [1 - v, u] : rot === 180 ? [1 - u, 1 - v] : rot === 270 ? [v, 1 - u] : [u, v]
 }
@@ -128,12 +132,14 @@ export function fitFont(text, w, h) {
 // `r` est exprimé dans l'orientation affichée (rotation de la page comprise) : on le ramène à l'orientation d'origine.
 export function addRedact(i, r) {
   const p = state.pages[i - 1]
-  p.redacts.push({ ...rotRect(r, (360 - p.rot) % 360), color: state.redactColor, mode: state.redactStyle, text: '', textColor: state.inkColor, strokes: [] })
+  p.redacts.push({ ...rotRect(r, (360 - p.rot) % 360), color: state.redactColor, mode: state.redactStyle, kind: state.zoneKind, text: '', textColor: state.inkColor, strokes: [] })
 }
 
-// Applique le style courant (couleur / flou) à une zone existante.
+// Applique le style courant (couleur / flou, ou couleur du texte pour une zone de texte / dessin) à une zone existante.
 export function restyleRedact(i, k) {
-  Object.assign(state.pages[i - 1].redacts[k], { color: state.redactColor, mode: state.redactStyle, textColor: state.inkColor })
+  const r = state.pages[i - 1].redacts[k]
+  if (r.kind === 'note') r.textColor = state.inkColor
+  else Object.assign(r, { color: state.redactColor, mode: state.redactStyle })
 }
 
 // Déplace la zone k de (dx, dy), exprimés en fractions de la page affichée ; la zone reste dans la page.
@@ -327,11 +333,12 @@ async function addRedactedPage(doc, e) {
   ctx.fillStyle = '#fff'
   ctx.fillRect(0, 0, c.width, c.height)
   await page.render({ canvasContext: ctx, viewport: vp }).promise
-  for (const r of e.redacts) {
+  // Les zones de masquage d'abord, puis les textes / dessins par-dessus.
+  for (const r of [...e.redacts.filter(isMask), ...e.redacts.filter(isNote)]) {
     const q = rotRect(r, e.rot)
     const x = Math.floor(q.x * c.width), y = Math.floor(q.y * c.height)
     const w = Math.min(c.width - x, Math.ceil(q.w * c.width) + 1), h = Math.min(c.height - y, Math.ceil(q.h * c.height) + 1)
-    if (r.mode === 'blur') pixelBlur(ctx, x, y, w, h)
+    if (isNote(r)) { /* pas de fond */ } else if (r.mode === 'blur') pixelBlur(ctx, x, y, w, h)
     else { ctx.fillStyle = r.color || '#000000'; ctx.fillRect(x, y, w, h) }
     drawInk(ctx, r, q, c.width, c.height, e.rot)
   }
@@ -341,26 +348,51 @@ async function addRedactedPage(doc, e) {
   pg.drawImage(img, { x: 0, y: 0, width: base.width, height: base.height })
 }
 
+// Page sans zone de masquage mais avec des textes / dessins : la page d'origine est conservée telle quelle
+// (texte sélectionnable) et les annotations sont posées dessus sous forme d'image transparente.
+async function addNoteOverlay(doc, pg, e) {
+  const R = pg.getRotation().angle % 360
+  const box = pg.getCropBox()
+  const dw = R % 180 ? box.height : box.width
+  const dh = R % 180 ? box.width : box.height
+  const scale = Math.min(3, Math.sqrt(16e6 / (dw * dh)))
+  const c = document.createElement('canvas')
+  c.width = Math.ceil(dw * scale)
+  c.height = Math.ceil(dh * scale)
+  const ctx = c.getContext('2d')
+  for (const r of e.redacts.filter(isNote)) drawInk(ctx, r, rotRect(r, e.rot), c.width, c.height, e.rot)
+  const blob = await new Promise(r => c.toBlob(r, 'image/png'))
+  const img = await doc.embedPng(new Uint8Array(await blob.arrayBuffer()))
+  const at = {
+    0: { x: box.x, y: box.y },
+    90: { x: box.x + box.width, y: box.y },
+    180: { x: box.x + box.width, y: box.y + box.height },
+    270: { x: box.x, y: box.y + box.height }
+  }[R]
+  pg.drawImage(img, { ...at, width: dw, height: dh, rotate: degrees(R) })
+}
+
 async function buildPart(group, level) {
   const doc = await PDFDocument.create()
   // Copie par séries de pages consécutives issues du même document (évite de dupliquer les ressources).
   for (let i = 0; i < group.length;) {
     const first = state.pages[group[i] - 1]
-    if (first.redacts.length) {
+    if (first.redacts.some(isMask)) {
       await addRedactedPage(doc, first)
       i++
       continue
     }
     const k = first.src
     let j = i
-    while (j < group.length && state.pages[group[j] - 1].src === k && !state.pages[group[j] - 1].redacts.length) j++
+    while (j < group.length && state.pages[group[j] - 1].src === k && !state.pages[group[j] - 1].redacts.some(isMask)) j++
     const run = group.slice(i, j)
     const copied = await doc.copyPages(await sourceDoc(k), run.map(p => state.pages[p - 1].num - 1))
-    copied.forEach((pg, n) => {
-      const extra = state.pages[run[n] - 1].rot
-      if (extra) pg.setRotation(degrees((pg.getRotation().angle + extra) % 360))
+    for (const [n, pg] of copied.entries()) {
+      const e = state.pages[run[n] - 1]
+      if (e.rot) pg.setRotation(degrees((pg.getRotation().angle + e.rot) % 360))
       doc.addPage(pg)
-    })
+      if (e.redacts.length) await addNoteOverlay(doc, pg, e)
+    }
     i = j
   }
   await optimizeImages(doc, level)
