@@ -52,6 +52,11 @@ h2{font-size:13px;text-transform:uppercase;letter-spacing:.05em;color:var(--mute
 .sheet{margin:auto;display:flex;flex-direction:column;align-items:stretch;gap:10px}
 .pagewrap{position:relative;display:flex;justify-content:center}
 .pagewrap canvas{background:#fff;box-shadow:0 4px 20px rgba(0,0,0,.3)}
+.redact-layer{position:absolute;top:0;left:50%;transform:translateX(-50%);pointer-events:none;touch-action:none}
+.redact-layer.drawing{pointer-events:auto;cursor:crosshair}
+.redact{position:absolute;background:#000;outline:1px dashed rgba(255,255,255,.6)}
+.redact.draft{background:rgba(0,0,0,.55)}
+.redact-x{position:absolute;top:-10px;right:-10px;width:20px;height:20px;padding:0;border-radius:50%;border:0;background:#e03131;color:#fff;font-size:14px;line-height:20px;cursor:pointer}
 .pagewrap.del canvas{opacity:.3}
 .pagewrap.del::after{content:"Page supprimée";position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);background:#e03131;color:#fff;padding:6px 14px;border-radius:8px;font-weight:600}
 .cutline{display:flex;align-items:center;justify-content:center;gap:8px;border:0;border-top:3px dashed var(--muted);background:none;color:var(--muted);padding:8px 0;border-radius:0}
