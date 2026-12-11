@@ -1,7 +1,7 @@
 <script setup>
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import {
-  state, goTo, rotate, toggleCut, toggleDelete, setZoom, addRedact, removeRedact, undoRedact, restyleRedact, movePage, readPdf, getPdfPage, rotRect
+  state, goTo, rotate, toggleCut, toggleDelete, setZoom, addRedact, removeRedact, undoRedact, restyleRedact, moveRedact, movePage, readPdf, getPdfPage, rotRect
 } from '../store'
 
 const MAX_PIXELS = 16e6
@@ -94,6 +94,20 @@ function dragEnd() {
   draft.value = null
   if (r && r.w * size.value.w > 4 && r.h * size.value.h > 4) addRedact(state.cur, r)
 }
+let moving = null
+function moveStart(ev, k) {
+  const layer = ev.currentTarget.closest('.redact-layer')
+  ev.currentTarget.setPointerCapture(ev.pointerId)
+  const r = entry.value.redacts[k]
+  moving = { k, layer, cx: ev.clientX, cy: ev.clientY, from: { x: r.x, y: r.y } }
+}
+function moveMove(ev) {
+  if (!moving) return
+  const b = moving.layer.getBoundingClientRect()
+  moveRedact(state.cur, moving.k, (ev.clientX - moving.cx) / b.width, (ev.clientY - moving.cy) / b.height, moving.from)
+}
+const moveEnd = () => { moving = null }
+
 const box = r => ({
   left: r.x * 100 + '%', top: r.y * 100 + '%', width: r.w * 100 + '%', height: r.h * 100 + '%',
   ...(r.mode === 'blur' ? {} : { background: r.color || '#000000' })
@@ -168,6 +182,7 @@ async function onInsertFile() {
             @pointerdown="dragStart" @pointermove="dragMove" @pointerup="dragEnd" @pointercancel="dragEnd"
           >
             <div v-for="(r, k) in shown" :key="k" class="redact" :class="{ blur: r.mode === 'blur' }" :style="box(r)">
+              <button v-if="state.redactMode" class="redact-x mover" type="button" title="Déplacer cette zone (glisser)" @pointerdown.stop.prevent="moveStart($event, k)" @pointermove="moveMove" @pointerup="moveEnd" @pointercancel="moveEnd">✥</button>
               <button v-if="state.redactMode" class="redact-x restyle" type="button" title="Appliquer le style choisi (couleur / flou) à cette zone" @pointerdown.stop @click="restyleRedact(state.cur, k)">🎨</button>
               <button v-if="state.redactMode" class="redact-x" type="button" title="Retirer cette zone" @pointerdown.stop @click="removeRedact(state.cur, k)">×</button>
             </div>
