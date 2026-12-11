@@ -77,6 +77,7 @@ function frac(ev) {
 }
 function dragStart(ev) {
   if (!state.redactMode || ev.button !== 0) return
+  ev.preventDefault()
   ev.currentTarget.setPointerCapture(ev.pointerId)
   origin = frac(ev)
   draft.value = { x: origin[0], y: origin[1], w: 0, h: 0 }
