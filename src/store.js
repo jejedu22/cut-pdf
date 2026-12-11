@@ -123,6 +123,16 @@ export function restyleRedact(i, k) {
   Object.assign(state.pages[i - 1].redacts[k], { color: state.redactColor, mode: state.redactStyle })
 }
 
+// Déplace la zone k de (dx, dy), exprimés en fractions de la page affichée ; la zone reste dans la page.
+export function moveRedact(i, k, dx, dy, from) {
+  const p = state.pages[i - 1]
+  const r = p.redacts[k]
+  const rot = (360 - p.rot) % 360   // ramène le vecteur dans l'orientation d'origine
+  const [bx, by] = rot === 90 ? [-dy, dx] : rot === 180 ? [-dx, -dy] : rot === 270 ? [dy, -dx] : [dx, dy]
+  r.x = Math.min(1 - r.w, Math.max(0, from.x + bx))
+  r.y = Math.min(1 - r.h, Math.max(0, from.y + by))
+}
+
 export function removeRedact(i, k) {
   state.pages[i - 1].redacts.splice(k, 1)
 }
