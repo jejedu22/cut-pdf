@@ -1,7 +1,7 @@
 <script setup>
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import {
-  state, goTo, rotate, toggleCut, toggleDelete, setZoom, addRedact, removeRedact, resizeRedact, undoRedact, restyleRedact, moveRedact, movePage, readPdf, getPdfPage, rotRect
+  state, goTo, rotate, toggleCut, toggleDelete, setZoom, addRedact, removeRedact, resizeRedact, setRedactText, addStroke, removeLastStroke, rotPt, fitFont, undoRedact, restyleRedact, moveRedact, movePage, readPdf, getPdfPage, rotRect
 } from '../store'
 
 const MAX_PIXELS = 16e6
@@ -120,6 +120,39 @@ function sizeMove(ev) {
   resizeRedact(state.cur, sizing.k, (ev.clientX - sizing.cx) / b.width, (ev.clientY - sizing.cy) / b.height, sizing.from)
 }
 
+/* Texte et dessin dans une zone */
+const editing = ref(-1)   // zone dont on saisit le texte
+const pen = ref(-1)       // zone dans laquelle on dessine
+const stroke = ref(null)  // trait en cours : points en fractions de la zone affichée
+const PEN_W = 0.005       // épaisseur du trait (fraction de la largeur de la page)
+watch(() => [state.cur, state.redactMode], () => { editing.value = -1; pen.value = -1 })
+
+const zonePx = r => ({ w: r.w * size.value.w, h: r.h * size.value.h })
+const fontPx = r => { const z = zonePx(r); return fitFont(r.text || 'Texte', z.w, z.h) }
+const pts = (st, rot) => st.pts.map(([u, v]) => rotPt(u, v, rot).join(',')).join(' ')
+const livePts = () => (stroke.value || []).map(p => p.join(',')).join(' ')
+
+function penStart(ev) {
+  ev.currentTarget.setPointerCapture(ev.pointerId)
+  stroke.value = [relPt(ev)]
+}
+function penMove(ev) {
+  if (stroke.value) stroke.value.push(relPt(ev))
+}
+function penEnd(k) {
+  const s = stroke.value
+  stroke.value = null
+  if (!s) return
+  if (s.length === 1) s.push([s[0][0] + 0.001, s[0][1]])
+  addStroke(state.cur, k, s, PEN_W)
+}
+function relPt(ev) {
+  const b = ev.currentTarget.getBoundingClientRect()
+  return [Math.min(1, Math.max(0, (ev.clientX - b.left) / b.width)), Math.min(1, Math.max(0, (ev.clientY - b.top) / b.height))]
+}
+const togglePen = k => { editing.value = -1; pen.value = pen.value === k ? -1 : k }
+const toggleText = k => { pen.value = -1; editing.value = editing.value === k ? -1 : k }
+
 const box = r => ({
   left: r.x * 100 + '%', top: r.y * 100 + '%', width: r.w * 100 + '%', height: r.h * 100 + '%',
   ...(r.mode === 'blur' ? {} : { background: r.color || '#000000' })
@@ -168,6 +201,7 @@ async function onInsertFile() {
           <option value="blur">Flou</option>
         </select>
         <input v-if="state.redactStyle === 'fill'" id="redactColor" v-model="state.redactColor" type="color" title="Couleur de l'aplat" aria-label="Couleur de l'aplat">
+        <input id="inkColor" v-model="state.inkColor" type="color" title="Couleur du texte et du dessin dans les zones" aria-label="Couleur du texte et du dessin">
         <button id="undoRedact" class="btn" type="button" title="Annuler la dernière zone masquée de cette page" :disabled="!entry.redacts.length" @click="undoRedact(state.cur)">↶ Annuler la zone</button>
       </div>
       <div class="grp">
@@ -194,10 +228,35 @@ async function onInsertFile() {
             @pointerdown="dragStart" @pointermove="dragMove" @pointerup="dragEnd" @pointercancel="dragEnd"
           >
             <div v-for="(r, k) in shown" :key="k" class="redact" :class="{ blur: r.mode === 'blur' }" :style="box(r)">
+              <svg class="redact-ink" viewBox="0 0 1 1" preserveAspectRatio="none">
+                <polyline
+                  v-for="(st, n) in r.strokes || []" :key="n" :points="pts(st, entry.rot)" fill="none" :stroke="st.color"
+                  :stroke-width="st.w * size.w" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"
+                />
+                <polyline
+                  v-if="pen === k && stroke" :points="livePts()" fill="none" :stroke="state.inkColor"
+                  :stroke-width="PEN_W * size.w" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"
+                />
+              </svg>
+              <input
+                v-if="editing === k" class="redact-input" :style="{ fontSize: fontPx(r) + 'px', color: state.inkColor }" :value="r.text" placeholder="Texte"
+                @vue:mounted="$event.el.focus()" @pointerdown.stop @keydown.stop @input="setRedactText(state.cur, k, $event.target.value)"
+                @keydown.enter="editing = -1" @keydown.esc="editing = -1" @blur="editing = -1"
+              >
+              <div v-else-if="r.text" class="redact-text" :style="{ fontSize: fontPx(r) + 'px', color: r.textColor }">{{ r.text }}</div>
+              <div
+                v-if="state.redactMode && pen === k" class="redact-pen" @pointerdown.stop.prevent="penStart"
+                @pointermove="penMove" @pointerup="penEnd(k)" @pointercancel="penEnd(k)"
+              />
               <button v-if="state.redactMode" class="redact-x sizer" type="button" title="Redimensionner cette zone (glisser)" @pointerdown.stop.prevent="sizeStart($event, k)" @pointermove="sizeMove" @pointerup="moveEnd" @pointercancel="moveEnd">◢</button>
-              <button v-if="state.redactMode" class="redact-x mover" type="button" title="Déplacer cette zone (glisser)" @pointerdown.stop.prevent="moveStart($event, k)" @pointermove="moveMove" @pointerup="moveEnd" @pointercancel="moveEnd">✥</button>
-              <button v-if="state.redactMode" class="redact-x restyle" type="button" title="Appliquer le style choisi (couleur / flou) à cette zone" @pointerdown.stop @click="restyleRedact(state.cur, k)">🎨</button>
-              <button v-if="state.redactMode" class="redact-x" type="button" title="Retirer cette zone" @pointerdown.stop @click="removeRedact(state.cur, k)">×</button>
+              <div v-if="state.redactMode" class="redact-tools" :class="{ up: r.y + r.h > 0.9 }">
+                <button class="redact-x mover" type="button" title="Déplacer cette zone (glisser)" @pointerdown.stop.prevent="moveStart($event, k)" @pointermove="moveMove" @pointerup="moveEnd" @pointercancel="moveEnd">✥</button>
+                <button class="redact-x tool" :class="{ act: editing === k }" type="button" title="Écrire du texte dans cette zone" @pointerdown.stop @click="toggleText(k)">T</button>
+                <button class="redact-x tool" :class="{ act: pen === k }" type="button" title="Dessiner à main levée dans cette zone" @pointerdown.stop @click="togglePen(k)">✏</button>
+                <button v-if="pen === k && (r.strokes || []).length" class="redact-x tool" type="button" title="Effacer le dernier trait" @pointerdown.stop @click="removeLastStroke(state.cur, k)">⌫</button>
+                <button class="redact-x restyle" type="button" title="Appliquer le style choisi (couleur / flou / couleur du texte) à cette zone" @pointerdown.stop @click="restyleRedact(state.cur, k)">🎨</button>
+                <button class="redact-x" type="button" title="Retirer cette zone" @pointerdown.stop @click="removeRedact(state.cur, k)">×</button>
+              </div>
             </div>
             <div v-if="draft" class="redact draft" :style="box({ ...draft, mode: state.redactStyle, color: state.redactColor })" />
           </div>
