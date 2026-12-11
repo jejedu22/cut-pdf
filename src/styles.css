@@ -169,3 +169,5 @@ h2{font-size:13px;text-transform:uppercase;letter-spacing:.05em;color:var(--mute
 .redact-text{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-family:Arial,Helvetica,sans-serif;font-weight:700;line-height:1;white-space:nowrap;overflow:hidden;pointer-events:none}
 .redact-input{position:absolute;inset:0;width:100%;height:100%;box-sizing:border-box;border:0;background:transparent;text-align:center;font-family:Arial,Helvetica,sans-serif;font-weight:700;outline:2px solid var(--accent);pointer-events:auto;padding:0;min-width:0}
 .redact-pen{position:absolute;inset:0;z-index:1;pointer-events:auto;cursor:crosshair;touch-action:none}
+
+.flash{color:var(--accent);font-size:13px;font-weight:600}

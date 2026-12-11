@@ -1,7 +1,7 @@
 <script setup>
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import {
-  state, goTo, rotate, toggleCut, toggleDelete, setZoom, addRedact, removeRedact, resizeRedact, setRedactText, addStroke, removeLastStroke, rotPt, fitFont, undoRedact, restyleRedact, moveRedact, movePage, readPdf, getPdfPage, rotRect
+  state, goTo, rotate, toggleCut, toggleDelete, setZoom, addRedact, removeRedact, resizeRedact, setRedactText, addStroke, removeLastStroke, rotPt, fitFont, undoRedact, restyleRedact, copyRedactToAll, moveRedact, movePage, readPdf, getPdfPage, rotRect
 } from '../store'
 
 const MAX_PIXELS = 16e6
@@ -120,6 +120,15 @@ function sizeMove(ev) {
   resizeRedact(state.cur, sizing.k, (ev.clientX - sizing.cx) / b.width, (ev.clientY - sizing.cy) / b.height, sizing.from)
 }
 
+const flash = ref('')
+let flashTimer
+function copyToAll(k) {
+  const n = copyRedactToAll(state.cur, k)
+  flash.value = n ? `Zone copiée sur ${n} page${n > 1 ? 's' : ''}` : 'Déjà présente sur toutes les pages'
+  clearTimeout(flashTimer)
+  flashTimer = setTimeout(() => { flash.value = '' }, 2500)
+}
+
 /* Texte et dessin dans une zone */
 const editing = ref(-1)   // zone dont on saisit le texte
 const pen = ref(-1)       // zone dans laquelle on dessine
@@ -202,6 +211,7 @@ async function onInsertFile() {
         </select>
         <input v-if="state.redactStyle === 'fill'" id="redactColor" v-model="state.redactColor" type="color" title="Couleur de l'aplat" aria-label="Couleur de l'aplat">
         <input id="inkColor" v-model="state.inkColor" type="color" title="Couleur du texte et du dessin dans les zones" aria-label="Couleur du texte et du dessin">
+        <span v-if="flash" id="flash" class="flash" role="status">{{ flash }}</span>
         <button id="undoRedact" class="btn" type="button" title="Annuler la dernière zone masquée de cette page" :disabled="!entry.redacts.length" @click="undoRedact(state.cur)">↶ Annuler la zone</button>
       </div>
       <div class="grp">
@@ -254,6 +264,7 @@ async function onInsertFile() {
                 <button class="redact-x tool" :class="{ act: editing === k }" type="button" title="Écrire du texte dans cette zone" @pointerdown.stop @click="toggleText(k)">T</button>
                 <button class="redact-x tool" :class="{ act: pen === k }" type="button" title="Dessiner à main levée dans cette zone" @pointerdown.stop @click="togglePen(k)">✏</button>
                 <button v-if="pen === k && (r.strokes || []).length" class="redact-x tool" type="button" title="Effacer le dernier trait" @pointerdown.stop @click="removeLastStroke(state.cur, k)">⌫</button>
+                <button class="redact-x tool" type="button" title="Copier cette zone sur toutes les pages" @pointerdown.stop @click="copyToAll(k)">⧉</button>
                 <button class="redact-x restyle" type="button" title="Appliquer le style choisi (couleur / flou / couleur du texte) à cette zone" @pointerdown.stop @click="restyleRedact(state.cur, k)">🎨</button>
                 <button class="redact-x" type="button" title="Retirer cette zone" @pointerdown.stop @click="removeRedact(state.cur, k)">×</button>
               </div>

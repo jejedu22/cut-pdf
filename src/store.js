@@ -175,6 +175,19 @@ export function removeLastStroke(i, k) {
   state.pages[i - 1].redacts[k].strokes.pop()
 }
 
+// Copie la zone k de la page i sur toutes les autres pages (sauf celles qui ont déjà la même zone).
+// Renvoie le nombre de pages auxquelles la zone a été ajoutée.
+export function copyRedactToAll(i, k) {
+  const json = JSON.stringify(state.pages[i - 1].redacts[k])
+  let n = 0
+  state.pages.forEach((q, idx) => {
+    if (idx === i - 1 || q.redacts.some(z => JSON.stringify(z) === json)) return
+    q.redacts.push(JSON.parse(json))
+    n++
+  })
+  return n
+}
+
 export function removeRedact(i, k) {
   state.pages[i - 1].redacts.splice(k, 1)
 }
