@@ -56,6 +56,10 @@ h2{font-size:13px;text-transform:uppercase;letter-spacing:.05em;color:var(--mute
 .redact-layer.drawing{pointer-events:auto;cursor:crosshair}
 .redact{position:absolute;z-index:1;pointer-events:none;background:#000;outline:1px dashed rgba(255,255,255,.6)}
 .redact.draft{background:rgba(0,0,0,.55)}
+.redact.blur{background:rgba(200,205,215,.75);backdrop-filter:blur(7px);-webkit-backdrop-filter:blur(7px);outline:1px dashed var(--muted)}
+.redact-x.restyle{right:22px;background:var(--card);font-size:11px}
+.toolbar select{font:inherit;padding:6px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--fg)}
+.toolbar input[type=color]{width:36px;height:32px;padding:2px;cursor:pointer}
 .redact-x{pointer-events:auto;position:absolute;z-index:2;top:2px;right:2px;width:18px;height:18px;padding:0;border-radius:50%;border:0;background:#e03131;color:#fff;font-size:14px;line-height:18px;cursor:pointer}
 .pagewrap.del canvas{opacity:.3}
 .pagewrap.del::after{content:"Page supprimée";position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);background:#e03131;color:#fff;padding:6px 14px;border-radius:8px;font-weight:600}

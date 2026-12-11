@@ -14,6 +14,8 @@ export const state = reactive({
   srcName: '',
   optLevel: 0,
   sizes: {},       // poids (octets) des parties déjà calculées, par `${niveau}|${signature}`
+  redactColor: '#000000', // couleur des prochaines zones (aplat)
+  redactStyle: 'fill',    // 'fill' = aplat de couleur, 'blur' = flou
   redactMode: false, // mode « masquer une zone » actif dans le visualiseur
   incoming: null   // document en cours d'insertion (fenêtre de choix des pages)
 })
@@ -107,13 +109,18 @@ export function rotRect(r, rot) {
   const pt = (u, v) => rot === 90 ? [1 - v, u] : rot === 180 ? [1 - u, 1 - v] : rot === 270 ? [v, 1 - u] : [u, v]
   const [x1, y1] = pt(r.x, r.y)
   const [x2, y2] = pt(r.x + r.w, r.y + r.h)
-  return { x: Math.min(x1, x2), y: Math.min(y1, y2), w: Math.abs(x2 - x1), h: Math.abs(y2 - y1) }
+  return { ...r, x: Math.min(x1, x2), y: Math.min(y1, y2), w: Math.abs(x2 - x1), h: Math.abs(y2 - y1) }
 }
 
 // `r` est exprimé dans l'orientation affichée (rotation de la page comprise) : on le ramène à l'orientation d'origine.
 export function addRedact(i, r) {
   const p = state.pages[i - 1]
-  p.redacts.push(rotRect(r, (360 - p.rot) % 360))
+  p.redacts.push({ ...rotRect(r, (360 - p.rot) % 360), color: state.redactColor, mode: state.redactStyle })
+}
+
+// Applique le style courant (couleur / flou) à une zone existante.
+export function restyleRedact(i, k) {
+  Object.assign(state.pages[i - 1].redacts[k], { color: state.redactColor, mode: state.redactStyle })
 }
 
 export function removeRedact(i, k) {
@@ -184,6 +191,37 @@ async function sourceDoc(k) {
 
 // Page contenant des zones masquées : elle est aplatie en image, zones noircies comprises.
 // Le texte et les objets situés sous les zones sont ainsi réellement détruits (pas seulement recouverts).
+// Flou irréversible : la zone est réduite à quelques pixels puis réagrandie avec lissage
+// (un flou « gaussien » léger pourrait être partiellement inversé, pas celui-ci).
+function pixelBlur(ctx, x, y, w, h) {
+  if (w < 1 || h < 1) return
+  const cell = Math.max(16, Math.min(w, h) / 2.5)
+  const tw = Math.max(1, Math.round(w / cell)), th = Math.max(1, Math.round(h / cell))
+  // Réduction par paliers (moyenne correcte des pixels) jusqu'à la taille cible.
+  let src = document.createElement('canvas')
+  src.width = w
+  src.height = h
+  src.getContext('2d').drawImage(ctx.canvas, x, y, w, h, 0, 0, w, h)
+  while (src.width > tw || src.height > th) {
+    const n = document.createElement('canvas')
+    n.width = Math.max(tw, Math.ceil(src.width / 2))
+    n.height = Math.max(th, Math.ceil(src.height / 2))
+    const g = n.getContext('2d')
+    g.imageSmoothingQuality = 'high'
+    g.drawImage(src, 0, 0, n.width, n.height)
+    src = n
+  }
+  const tiny = src
+  ctx.save()
+  ctx.beginPath()
+  ctx.rect(x, y, w, h)
+  ctx.clip()
+  ctx.imageSmoothingEnabled = true
+  ctx.imageSmoothingQuality = 'high'
+  ctx.drawImage(tiny, 0, 0, tiny.width, tiny.height, x, y, w, h)
+  ctx.restore()
+}
+
 async function addRedactedPage(doc, e) {
   const src = state.sources[e.src]
   const page = await getPdfPage(src, e.num)
@@ -198,10 +236,12 @@ async function addRedactedPage(doc, e) {
   ctx.fillStyle = '#fff'
   ctx.fillRect(0, 0, c.width, c.height)
   await page.render({ canvasContext: ctx, viewport: vp }).promise
-  ctx.fillStyle = '#000'
   for (const r of e.redacts) {
     const q = rotRect(r, e.rot)
-    ctx.fillRect(Math.floor(q.x * c.width), Math.floor(q.y * c.height), Math.ceil(q.w * c.width) + 1, Math.ceil(q.h * c.height) + 1)
+    const x = Math.floor(q.x * c.width), y = Math.floor(q.y * c.height)
+    const w = Math.min(c.width - x, Math.ceil(q.w * c.width) + 1), h = Math.min(c.height - y, Math.ceil(q.h * c.height) + 1)
+    if (r.mode === 'blur') pixelBlur(ctx, x, y, w, h)
+    else { ctx.fillStyle = r.color || '#000000'; ctx.fillRect(x, y, w, h) }
   }
   const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.88))
   const img = await doc.embedJpg(new Uint8Array(await blob.arrayBuffer()))
@@ -235,7 +275,7 @@ async function buildPart(group, level) {
   return doc.save()
 }
 
-const signature = g => g.map(p => { const e = state.pages[p - 1]; return `${e.src}.${e.num}.${e.rot}.${e.redacts.map(r => `${r.x},${r.y},${r.w},${r.h}`).join(';')}` }).join(',')
+const signature = g => g.map(p => { const e = state.pages[p - 1]; return `${e.src}.${e.num}.${e.rot}.${e.redacts.map(r => `${r.x},${r.y},${r.w},${r.h},${r.mode},${r.color}`).join(';')}` }).join(',')
 const keyOf = (g, level) => `${level}|${signature(g)}`
 
 // PDF d'une partie au niveau d'optimisation demandé (mis en cache tant que la partie ne change pas)
